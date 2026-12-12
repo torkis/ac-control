@@ -1,0 +1,25 @@
+# ESPHome
+secrets.yaml
+.esphome/
+__pycache__/
+*.pyc
+
+# Altium Designer: the design files are not published (library dependencies),
+# only the schematic PDF and the Gerbers.
+*.PrjPcb
+*.PrjPcbStructure
+*.SchDoc
+*.PcbDoc
+*.SchLib
+*.PcbLib
+*.OutJob
+History/
+__Previews/
+Project Logs for */
+Project Outputs for */
+*.SchDocPreview
+*.PcbDocPreview
+*.LdpPreview
+*.$$$
+~$*
+.~lock*

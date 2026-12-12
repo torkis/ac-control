@@ -1,0 +1,38 @@
+designator,qty,value,package,note_en,note_hu
+C1,1,10 µF,0805,VCC (3.3 V) filtering,VCC (3.3V) szűrés
+C2,1,100 nF,0805,VCC decoupling,VCC hidegítés
+C3,1,100 nF,0805,"EN reset delay, with R1","EN reset késleltetés, R1-gyel"
+C4,1,100 nF,0805,LM358 supply decoupling (VIN),LM358 táp hidegítés (VIN)
+"C5, C6",2,10 µF / 16 V,1210,"PWM RC filters of the analog outputs, with R6/R12","Az analóg kimenetek PWM RC szűrői, R6/R12-vel"
+D1,1,SMAJ24A,SMA,"Input TVS, unipolar: overvoltage and reverse polarity protection","Bemeneti TVS, unipoláris: túlfeszültség és fordított polaritás elleni védelem"
+"D2, D4",2,PESD5V0L1BA,SOD-323,ESD protection of the Aircon TX/RX lines,Az Aircon TX/RX vonalak ESD védelme
+D3,1,SS16,SMA,"Aircon RX input, with R4 and Q2","Aircon RX bemenet, R4-gyel és Q2-vel"
+"D5, D6",2,BZX84C12,SOT-23,Analog output clamp,Analóg kimenet vágó dióda
+"D22, D24, D26, D28, D30, D32, D34, D36, D38, D40",10,SS16,SMA,"Freewheeling diodes of the damper outputs, to GND","A zsalukimenetek szabadonfutó diódái, a GND-re"
+J1,1,Pin header 1×2,2.54 mm,RST: short to reset the ESP,RST: rövidzárral reseteli az ESP-t
+J2,1,Pin header 1×2,2.54 mm,BOOT: short at power-up for serial download,BOOT: bekapcsoláskor rövidre zárva soros feltöltés mód
+J3,1,Pin header 1×4,2.54 mm,"UART for the first upload: 1 VCC, 2 RXD, 3 TXD, 4 GND","UART az első feltöltéshez: 1 VCC, 2 RXD, 3 TXD, 4 GND"
+LD1,1,LED red (Kingbright KPH-1608SURCK),0603,Status LED (GPIO3),Állapot LED (GPIO3)
+P1,1,Terminal block 2-pin,5.08 mm (KF142R),VIN input (24 V DC),VIN bemenet (24V DC)
+P2,1,Terminal block 4-pin,5.08 mm (KF142R),Aircon: serial connection to the AC unit (Daikin protocol),Aircon: soros kapcsolat a klímához (Daikin protokoll)
+P3,1,Terminal block 4-pin,5.08 mm (KF142R),"Analog outputs: 1 VIN, 3 AOUT1, 2 AOUT2, 4 GND","Analóg kimenetek: 1 VIN, 3 AOUT1, 2 AOUT2, 4 GND"
+P4,1,Terminal block 15-pin,5.08 mm (KF142R),"Damper outputs: 5 groups of open (A), close (B), GND","Zsalukimenetek: 5 csoport nyit (A), zár (B), GND"
+Q1,1,BSS138,SOT-23,Aircon TX driver (GPIO48),Aircon TX meghajtó (GPIO48)
+Q2,1,BSS138,SOT-23,Aircon RX level shifter (GPIO47),Aircon RX szintillesztő (GPIO47)
+"Q21, Q22, Q23, Q24, Q25, Q26, Q27, Q28, Q29, Q30",10,AO3401,SOT-23,High-side P-MOSFET switches of the damper outputs,A zsalukimenetek felső oldali P-MOSFET kapcsolói
+R1,1,10 kΩ 1%,0805,EN pull-up,EN felhúzó
+R2,1,2 kΩ 1%,0805,LED series resistor,LED soros ellenállás
+R3,1,10 kΩ 1%,0805,Aircon TX line pull-up,Aircon TX vonal felhúzó
+R4,1,10 kΩ 1%,0805,Aircon RX pull-up to VCC,Aircon RX felhúzó a VCC-re
+"R5, R11",2,10 kΩ 1%,0805,PWM pin pull-down,PWM láb lehúzó
+"R6, R12",2,10 kΩ 1%,0805,"PWM RC filter, with C5/C6","PWM RC szűrő, C5/C6-tal"
+"R7, R13",2,10 kΩ 1%,0805,Amplifier gain resistor to GND,Erősítő GND felé eső ellenállása
+"R8, R9, R14, R15",4,10 kΩ 1%,0805,"Amplifier feedback, 2 per channel (gain 3: 3.3 V PWM → ~10 V)","Erősítő visszacsatolás, csatornánként 2 (3-szoros erősítés: 3.3V PWM → ~10V)"
+"R10, R16",2,100 Ω 1%,0805,Analog output series resistor,Analóg kimenet soros ellenállás
+"R21, R24, R27, R30, R33, R36, R39, R42, R45, R48",10,220 Ω 1%,0805,Optocoupler LED series resistor,Optocsatoló LED soros ellenállás
+"R22, R25, R28, R31, R34, R37, R40, R43, R46, R49",10,10 kΩ 1%,0805,P-MOSFET gate pull-up to VIN,P-MOSFET gate felhúzó a VIN-re
+"R23, R26, R29, R32, R35, R38, R41, R44, R47, R50",10,10 kΩ 1%,0805,P-MOSFET gate series resistor (gate divider: Vgs ≈ −VIN/2),P-MOSFET gate soros ellenállás (gate osztó: Vgs ≈ −VIN/2)
+U1,1,MP1584EN module,Module,3.3 V supply. On an adjustable module replace the trimmer with 47 k ∥ 56 k. Set and check the output voltage before fitting!,3.3V táp. Állítható modulnál a trimmer helyére 47k ∥ 56k kell. A kimeneti feszültséget beültetés előtt be kell állítani és ellenőrizni!
+U2,1,ESP32-S3-WROOM-1-N4,Module,4 MB flash is enough,4 MB flash elég
+U3,1,LM358AD,SOIC-8,"Analog output amplifiers (0-10 V), supplied from VIN","Analóg kimeneti erősítők (0-10V), a VIN-ről táplálva"
+"U21, U22, U23, U24, U25, U26, U27, U28, U29, U30",10,"Toshiba TLP291 (GB-TP,SE), CTR 100-600%","SO-4 mini-flat, 1.27 mm",Damper output drivers,Zsalukimenet meghajtók

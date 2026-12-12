@@ -1,0 +1,26 @@
+# Push a tag like v1.0 -> GitHub Release with the production files attached.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect files
+        run: |
+          mkdir dist
+          cp production/ac-control-gerber.zip "dist/ac-control-gerber-${GITHUB_REF_NAME}.zip"
+          cp docs/ac-control-schematic.pdf "dist/ac-control-schematic-${GITHUB_REF_NAME}.pdf"
+          cp docs/bom.csv "dist/ac-control-bom-${GITHUB_REF_NAME}.csv"
+          (cd esphome && zip -r "../dist/ac-control-esphome-${GITHUB_REF_NAME}.zip" . -x 'secrets.yaml' '.esphome/*' '*__pycache__*')
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

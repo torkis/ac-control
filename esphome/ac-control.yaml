@@ -1,0 +1,412 @@
+substitutions:
+  device: ac-control
+  name: AC Control
+
+esphome:
+  name: $device
+  friendly_name: $name
+
+esp32:
+  board: esp32-s3-devkitc-1
+  flash_size: 4MB   # ESP32-S3-WROOM-1-N4; set 8MB/16MB for an N8/N16 module
+  variant: esp32s3
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+  baud_rate: 0 # disable UART logging
+
+api:
+  # password: !secret ha_pass
+  reboot_timeout: 0s
+
+# Enable OTA
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+  # Disable rebooting due to losing connection with Home Assistant.
+  reboot_timeout: 0s
+
+  # Enable fallback hotspot (captive portal) in case wifi connection fails
+  ap:
+    ssid: "${device}-ap"
+    password: !secret ap_password
+
+captive_portal:
+
+debug:
+  update_interval: 5s
+
+text_sensor:
+  - platform: debug
+    device:
+      name: "Device Info"
+    reset_reason:
+      name: "Reset Reason"
+
+status_led:
+  pin:
+    number: GPIO3
+    inverted: false
+
+i2c:
+  scl: GPIO43
+  sda: GPIO44
+  scan: true         # elso inditasnal mutatja a talalt cimeket
+  frequency: 100kHz
+
+# -----------------------------------------------------------------------------
+# BESZABALYOZHATO ERTEKEK (globals, fix initial_value — flash-eléskor allitsd)
+# -----------------------------------------------------------------------------
+# Time-based zsaluk (1-2): teljes zaras referencia-ido + teljes nyitas ideje (mp).
+# A koztes fokozatok aranya a fan speed_count-bol szamolodik (1/4, 2/4, 3/4, 4/4).
+# PWM zsaluk (6-7): min/max PWM szint (0.0–1.0).
+# -----------------------------------------------------------------------------
+
+globals:
+  - id: d1_close_s
+    type: float
+    restore_value: false
+    initial_value: '60.0'
+  - id: d1_open_s
+    type: float
+    restore_value: false
+    initial_value: '60.0'
+  - id: d2_close_s
+    type: float
+    restore_value: false
+    initial_value: '60.0'
+  - id: d2_open_s
+    type: float
+    restore_value: false
+    initial_value: '60.0'
+  - id: d1_pos
+    type: float
+    restore_value: true
+    initial_value: '0.0'
+  - id: d2_pos
+    type: float
+    restore_value: true
+    initial_value: '0.0'
+  - id: d6_min
+    type: float
+    restore_value: false
+    initial_value: '0.1'
+  - id: d6_max
+    type: float
+    restore_value: false
+    initial_value: '1.0'
+  - id: d7_min
+    type: float
+    restore_value: false
+    initial_value: '0.1'
+  - id: d7_max
+    type: float
+    restore_value: false
+    initial_value: '1.0'
+
+# -----------------------------------------------------------------------------
+# OUTPUTS
+# -----------------------------------------------------------------------------
+# A PWM zsaluk (6-7) a fan speed platform ala kerulnek kozvetlenul. A min/max
+# szintet a fan speed_count-ja NEM kezeli (az 0-1 kozott linearis), ezert a
+# min/max-ot egy kozti template output-tal skalazom: a fan 0..1 kimenetet a
+# d6_min..d6_max tartomanyra kepezem.
+
+output:
+  - platform: ledc
+    pin: GPIO14
+    id: pwm_raw1
+    frequency: 1000Hz
+  - platform: ledc
+    pin: GPIO13
+    id: pwm_raw2
+    frequency: 1000Hz
+  # Skalazo wrapperek: a fan 0..1 erteke -> dN_min..dN_max PWM szint
+  - platform: template
+    type: float
+    id: pwm_out1
+    write_action:
+      - output.set_level:
+          id: pwm_raw1
+          level: !lambda return id(d6_min) + state * (id(d6_max) - id(d6_min));
+  - platform: template
+    type: float
+    id: pwm_out2
+    write_action:
+      - output.set_level:
+          id: pwm_raw2
+          level: !lambda return id(d7_min) + state * (id(d7_max) - id(d7_min));
+
+# -----------------------------------------------------------------------------
+# SWITCHES
+# -----------------------------------------------------------------------------
+
+switch:
+
+  - platform: restart
+    name: "${name} Restart"
+
+  - platform: gpio
+    pin: GPIO6
+    id: sw1_open
+    internal: true
+    interlock: [sw1_close]
+    interlock_wait_time: 200ms
+  - platform: gpio
+    pin: GPIO7
+    id: sw1_close
+    internal: true
+    interlock: [sw1_open]
+    interlock_wait_time: 200ms
+  - platform: gpio
+    pin: GPIO15
+    id: sw2_open
+    internal: true
+    interlock: [sw2_close]
+    interlock_wait_time: 200ms
+  - platform: gpio
+    pin: GPIO16
+    id: sw2_close
+    internal: true
+    interlock: [sw2_open]
+    interlock_wait_time: 200ms
+
+# -----------------------------------------------------------------------------
+# SCRIPTS — egyetlen parameteres script time-based zsalunkent
+# -----------------------------------------------------------------------------
+# dN_set(ratio): a zsalut a megadott nyitasi ARANYRA (0.0-1.0) allitja.
+#   A dN_pos global tarolja a szoftveresen becsult aktualis aranyt, ES A
+#   MOZGAS EBBOL SZAMOLODIK (nem mindig teljes zarasbol), a dN_open_s/
+#   dN_close_s (60s-es teljes fordulat) idoarany alapjan: mozgasi ido =
+#   |ratio - dN_pos| * (dN_open_s vagy dN_close_s, irany szerint).
+#   Kivetel a ket vegallas (ratio 0.0 vagy 1.0): ott MINDIG a teljes
+#   dN_close_s/dN_open_s idot hasznaljuk (a becsult poziciotol fuggetlenul)
+#   + 10s raforgatas, hogy biztosan nekifusson a mechanikus utkozonek es
+#   a Belimo tulterheles-vedelme allitsa meg — ez egyben visszakalibralja
+#   a dN_pos-t, kikuszobolve az idozitett vezerlesbol adodo csuszast.
+#   Megszakitott (ket gyors egymas utani) mozgasnal a dN_pos csak a
+#   BEFEJEZETT mozgas vegen frissul, tehat egy megszakitott kozbenso
+#   mozgas utan kis csuszas maradhat — ezt a kovetkezo 0%/100% parancs
+#   (fokozat 0 vagy 4) mindig visszaallitja.
+# mode: restart -> uj fokozat (fan speed) megszakitja a folyamatban levot.
+# -----------------------------------------------------------------------------
+
+script:
+  - id: d1_set
+    mode: restart
+    parameters:
+      ratio: float
+    then:
+      - if:
+          condition:
+            lambda: return ratio <= 0.001f;
+          then:
+            - switch.turn_off: sw1_open
+            - switch.turn_on: sw1_close
+            - delay: !lambda return (uint32_t)(id(d1_close_s) * 1000.0f + 10000.0f);
+            - switch.turn_off: sw1_close
+          else:
+            - if:
+                condition:
+                  lambda: return ratio >= 0.999f;
+                then:
+                  - switch.turn_off: sw1_close
+                  - switch.turn_on: sw1_open
+                  - delay: !lambda return (uint32_t)(id(d1_open_s) * 1000.0f + 10000.0f);
+                  - switch.turn_off: sw1_open
+                else:
+                  - if:
+                      condition:
+                        lambda: return ratio > id(d1_pos) + 0.001f;
+                      then:
+                        - switch.turn_off: sw1_close
+                        - switch.turn_on: sw1_open
+                        - delay: !lambda return (uint32_t)((ratio - id(d1_pos)) * id(d1_open_s) * 1000.0f);
+                        - switch.turn_off: sw1_open
+                      else:
+                        - if:
+                            condition:
+                              lambda: return ratio < id(d1_pos) - 0.001f;
+                            then:
+                              - switch.turn_off: sw1_open
+                              - switch.turn_on: sw1_close
+                              - delay: !lambda return (uint32_t)((id(d1_pos) - ratio) * id(d1_close_s) * 1000.0f);
+                              - switch.turn_off: sw1_close
+      - globals.set:
+          id: d1_pos
+          value: !lambda return ratio;
+
+  - id: d2_set
+    mode: restart
+    parameters:
+      ratio: float
+    then:
+      - if:
+          condition:
+            lambda: return ratio <= 0.001f;
+          then:
+            - switch.turn_off: sw2_open
+            - switch.turn_on: sw2_close
+            - delay: !lambda return (uint32_t)(id(d2_close_s) * 1000.0f + 10000.0f);
+            - switch.turn_off: sw2_close
+          else:
+            - if:
+                condition:
+                  lambda: return ratio >= 0.999f;
+                then:
+                  - switch.turn_off: sw2_close
+                  - switch.turn_on: sw2_open
+                  - delay: !lambda return (uint32_t)(id(d2_open_s) * 1000.0f + 10000.0f);
+                  - switch.turn_off: sw2_open
+                else:
+                  - if:
+                      condition:
+                        lambda: return ratio > id(d2_pos) + 0.001f;
+                      then:
+                        - switch.turn_off: sw2_close
+                        - switch.turn_on: sw2_open
+                        - delay: !lambda return (uint32_t)((ratio - id(d2_pos)) * id(d2_open_s) * 1000.0f);
+                        - switch.turn_off: sw2_open
+                      else:
+                        - if:
+                            condition:
+                              lambda: return ratio < id(d2_pos) - 0.001f;
+                            then:
+                              - switch.turn_off: sw2_open
+                              - switch.turn_on: sw2_close
+                              - delay: !lambda return (uint32_t)((id(d2_pos) - ratio) * id(d2_close_s) * 1000.0f);
+                              - switch.turn_off: sw2_close
+      - globals.set:
+          id: d2_pos
+          value: !lambda return ratio;
+
+# -----------------------------------------------------------------------------
+# FAN — diszkret fokozatu zsaluvezerles mind a negy zsaluhoz
+# -----------------------------------------------------------------------------
+# speed_count: 4 -> a fan 4 diszkret sebesseget ad (1/4, 2/4, 3/4, 4/4) + off.
+# Igy az ot allapot:  off = zarva, 1 = 25%, 2 = 50%, 3 = 75%, 4 = 100%.
+# A HA natívan fan-fokozat vezerlot/ikont ad (nincs szukseg egyedi gombokra).
+#
+# Time-based (1-2): template fan. Az on_speed_set / on_turn_off a dN_set scriptet
+#   hivja a fokozatbol szamolt arannyal (speed/4.0). off -> ratio 0.
+# PWM (6-7): speed platform fan kozvetlenul a skalazo pwm_outN kimenetre.
+#   A fan 0..1 erteke a dN_min..dN_max tartomanyra kepzodik a template output-ban.
+# -----------------------------------------------------------------------------
+
+fan:
+  # --- Time-based: Haloszoba ---
+  - platform: template
+    name: "Haloszoba zsalu"
+    id: d1_fan
+    icon: mdi:air-conditioner
+    speed_count: 4
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_off:
+      - script.execute:
+          id: d1_set
+          ratio: 0.0
+    on_speed_set:
+      - script.execute:
+          id: d1_set
+          ratio: !lambda return x / 4.0;
+
+  # --- Time-based: Gyerekszoba ---
+  - platform: template
+    name: "Gyerekszoba zsalu"
+    id: d2_fan
+    icon: mdi:air-conditioner
+    speed_count: 4
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_off:
+      - script.execute:
+          id: d2_set
+          ratio: 0.0
+    on_speed_set:
+      - script.execute:
+          id: d2_set
+          ratio: !lambda return x / 4.0;
+
+  # --- PWM: Nappali ---
+  - platform: speed
+    name: "Nappali zsalu"
+    id: d6_fan
+    icon: mdi:air-conditioner
+    output: pwm_out1
+    speed_count: 4
+    restore_mode: RESTORE_DEFAULT_OFF
+
+  # --- PWM: Dolgozoszoba ---
+  - platform: speed
+    name: "Dolgozószoba zsalu"
+    id: d7_fan
+    icon: mdi:air-conditioner
+    output: pwm_out2
+    speed_count: 4
+    restore_mode: RESTORE_DEFAULT_OFF
+
+
+# -----------------------------------------------------------------------------
+# SENSORS
+# -----------------------------------------------------------------------------
+
+sensor:
+
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 30s
+
+  - platform: uptime
+    name: "Uptime"
+    unit_of_measurement: h
+    filters:
+      - lambda: return int((x + 1800.0) / 3600.0);
+
+  - platform: aht10
+    variant: AHT20  # Use this if you have the AHT20/BMP280 combined module
+    temperature:
+      name: "Ambient Temperature"
+    humidity:
+      name: "Relative Humidity"
+    address: 0x38  # Default for AHT10/20
+    update_interval: 60s
+
+  - platform: bmp280_i2c
+    temperature:
+      name: "Barometer Temperature"
+    pressure:
+      name: "Atmospheric Pressure"
+    address: 0x77  # Default for BMP280 (use 0x76 if 0x77 doesn't respond)
+    update_interval: 60s
+
+# -----------------------------------------------------------------------------
+# DAIKIN MADOKA BLE CLIMATE CONTROL
+# -----------------------------------------------------------------------------
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+
+# Daikin Madoka (BRC1H) BLE climate component from the Petapton/esphome fork
+external_components:
+  - source: github://Petapton/esphome@madoka
+    components: [ daikin_madoka ]
+
+esp32_ble:
+  io_capability: display_yes_no
+
+ble_client:
+  - mac_address: "00:00:00:00:00:00"   # MAC of your Madoka remote
+    id: madoka_climate
+
+climate:
+  - platform: daikin_madoka
+    name: "Daikin Klima"
+    ble_client_id: madoka_climate
+    update_interval: 15s
